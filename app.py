@@ -39,6 +39,14 @@ st.markdown("""<style>
  background:#151c2c!important;color:#e6edf7!important}
 [data-testid="stFileUploaderDropzone"] :is(span,small,button){color:#e6edf7;background:#151c2c}
 [data-testid="stExpander"] summary{background:#151c2c;color:#e6edf7}
+.tbl{background:#151c2c;border:1px solid #1f2a3d;border-radius:20px;padding:8px 16px;
+ max-height:520px;overflow:auto;margin-bottom:16px}
+.tbl table{width:100%;border-collapse:collapse;margin:0}
+.tbl th,.tbl td{border:0!important;border-bottom:1px solid #1f2a3d!important;padding:12px 14px;
+ text-align:left;color:#e6edf7;white-space:nowrap}
+.tbl th{position:sticky;top:-8px;background:#151c2c;color:#a8b3c7;font-weight:600}
+.tbl tr:hover td{background:#1b2438}
+.pill{border-radius:20px;padding:3px 12px;font-weight:700;border:1px solid}
 </style>""", unsafe_allow_html=True)
 
 ROLES = {
@@ -56,6 +64,24 @@ CHECKS = ["Повторити замір у тій самій точці", "Ог
 
 def level(ratio):
     return "Норма" if ratio <= 1 else "Увага" if ratio <= 1.6 else "Критично"
+
+
+def table(rows):
+    colors = {"Норма": "#4ade80", "Увага": "#fbbf24", "Критично": "#f87171"}
+
+    def cell(value):
+        text = escape(str(value))
+        if value in colors:
+            text = f'<span class="pill" style="color:{colors[value]}">{text}</span>'
+        return f"<td>{text}</td>"
+
+    if not rows:
+        st.info("Поки що немає даних.")
+        return
+    head = "".join(f"<th>{escape(str(k))}</th>" for k in rows[0])
+    body = "".join("<tr>" + "".join(map(cell, row.values())) + "</tr>" for row in rows)
+    st.markdown(f'<div class="tbl"><table><thead><tr>{head}</tr></thead>'
+                f'<tbody>{body}</tbody></table></div>', unsafe_allow_html=True)
 
 
 def demo_refs():
@@ -179,10 +205,10 @@ if s.page == "Огляд":
 
 elif s.page == "Механізми":
     last = latest()
-    st.dataframe([{"Механізм": n, "Місце": a["place"],
+    table([{"Механізм": n, "Місце": a["place"],
                    "Еталонів": len(a["refs"]),
                    "Статус": last.get(n, {}).get("Статус", "Немає замірів")}
-                  for n, a in s.assets.items()], hide_index=True)
+                  for n, a in s.assets.items()])
     with st.form("add", clear_on_submit=True):
         name = st.text_input("Назва нового механізму").strip()
         place = st.text_input("Місце").strip()
@@ -246,8 +272,8 @@ elif s.page == "Діагностика":
                  "Осцилограма (перші 0,1 с)", "Час, с", "Амплітуда")
         with right:
             st.subheader("Піки спектра")
-            st.dataframe([{"Частота, Гц": round(float(f)), "Амплітуда": round(float(a), 3)}
-                          for f, a in r["peaks"] if f <= FMAX], hide_index=True)
+            table([{"Частота, Гц": round(float(f)), "Амплітуда": round(float(a), 3)}
+                          for f, a in r["peaks"] if f <= FMAX])
 
 elif s.page == "Тривоги":
     if not active:
@@ -274,6 +300,7 @@ elif s.page == "Тренди":
 
 else:
     frame = pd.DataFrame(s.log).sort_values("Час", ascending=False)
-    st.dataframe(frame, hide_index=True)
+    table([{**row, "Час": f"{row['Час']:%d.%m.%Y %H:%M}"}
+           for row in frame.rename(columns={"Zscore": "Z-score"}).to_dict("records")])
     st.download_button("Завантажити звіт CSV", frame.to_csv(index=False).encode("utf-8-sig"),
                        "acoustic_report.csv", "text/csv")

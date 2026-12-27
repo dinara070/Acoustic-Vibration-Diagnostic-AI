@@ -9,6 +9,7 @@ import streamlit as st
 
 import extras
 import pro
+import wow
 from core import FMAX, analyze, demo, read_wav
 
 st.set_page_config(page_title="Акустичний Щит", page_icon="🩺", layout="wide")
@@ -55,6 +56,14 @@ st.markdown("""<style>
 .stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]){background:#10291f!important;border-left-color:#4ade80}
 .stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]){background:#2a2110!important;border-left-color:#fbbf24}
 .stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]){background:#2d171b!important;border-left-color:#f87171}
+.floor{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:16px}
+.tile{background:linear-gradient(145deg,#182238,#111827);border:1px solid var(--c);border-radius:20px;
+ padding:20px;box-shadow:0 0 24px -12px var(--c);transition:transform .2s}
+.tile:hover,.card:hover{transform:translateY(-3px)}
+.card{transition:transform .2s;background:linear-gradient(145deg,#182238,#121826)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 7px transparent;opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
 </style>""", unsafe_allow_html=True)
 
 ROLES = {
@@ -213,6 +222,7 @@ if s.page == "Огляд":
 
     extras.overview(table)
     pro.overview(table, show)
+    wow.live_floor()
 
 elif s.page == "Механізми":
     last = latest()
@@ -232,6 +242,7 @@ elif s.page == "Механізми":
 
     extras.assets_tools()
     pro.passports(table)
+    wow.radar(show)
 
 elif s.page == "Діагностика":
     name = st.selectbox("Механізм", list(s.assets), key="diag_asset")
@@ -291,6 +302,7 @@ elif s.page == "Діагностика":
 
         extras.diagnostic(r, x, sr, show)
         pro.lab(name, asset, r, x, sr, table, show)
+        wow.sound_3d(name, r, x, sr, show)
 
 elif s.page == "Тривоги":
     if not active:
@@ -309,6 +321,7 @@ elif s.page == "Тривоги":
 
     extras.closed_alerts(table)
     pro.work_orders(table)
+    wow.kanban()
 
 elif s.page == "Тренди":
     fig = go.Figure()
@@ -319,7 +332,9 @@ elif s.page == "Тренди":
     show(fig, "Індекс здоров’я в часі (пунктир: межа норми)", "Час", "%")
     extras.trends(table, show)
     pro.forecast(table, show)
+    wow.simulator(show)
 
 else:
     extras.journal(table)
     pro.backup()
+    wow.executive_report()

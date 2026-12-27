@@ -25,6 +25,20 @@ st.markdown("""<style>
 .stButton button[kind="tertiary"]{color:#e6edf7;padding:8px 12px}
 [data-testid="stPopover"] button{background:linear-gradient(90deg,#f59e0b,#f97316);
  color:#111;border:0;border-radius:16px;min-height:60px;font-weight:700}
+.stApp,[data-testid="stHeader"]{background:#0b0f19;color:#e6edf7}
+.stApp :is(h1,h2,h3,h4,p,li,label),[data-testid="stPopoverBody"] :is(p,label){color:#e6edf7}
+.stApp [data-testid="stCaptionContainer"] p{color:#a8b3c7}
+.stApp :is(.stButton,.stDownloadButton,.stFormSubmitButton) button{background:#151c2c;color:#e6edf7;border:1px solid #33425f}
+.stApp .stButton button[kind="primary"]{background:#10283f;color:#38bdf8;border-color:#1e5a85}
+.stApp .stButton button[kind="tertiary"]{background:transparent;border-color:transparent}
+.stApp button p{color:inherit}
+.stApp button:disabled{opacity:.45}
+[data-baseweb="select"]>div,[data-baseweb="input"],[data-baseweb="base-input"],input,
+[data-baseweb="popover"] ul,[role="option"],[data-testid="stPopoverBody"],
+[data-testid="stFileUploaderDropzone"],[data-testid="stAudioInput"]>div{
+ background:#151c2c!important;color:#e6edf7!important}
+[data-testid="stFileUploaderDropzone"] :is(span,small,button){color:#e6edf7;background:#151c2c}
+[data-testid="stExpander"] summary{background:#151c2c;color:#e6edf7}
 </style>""", unsafe_allow_html=True)
 
 ROLES = {
@@ -102,9 +116,9 @@ def card(title, value, note, color="#38bdf8"):
 
 def show(fig, title, xt, yt):
     fig.update_layout(title=title, xaxis_title=xt, yaxis_title=yt, height=360,
-                      paper_bgcolor="#151c2c", plot_bgcolor="#151c2c",
+                      template="plotly_dark", paper_bgcolor="#151c2c", plot_bgcolor="#151c2c",
                       margin=dict(l=20, r=20, t=50, b=20))
-    st.plotly_chart(fig)
+    st.plotly_chart(fig, theme=None)
 
 
 # ---------- шапка та меню ----------

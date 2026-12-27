@@ -7,6 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import actions
 import extras
 import pro
 import wow
@@ -65,6 +66,8 @@ st.markdown("""<style>
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);animation:pulse 1.6s infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 7px transparent;opacity:.35}}
 @media (prefers-reduced-motion:reduce){.dot{animation:none}}
+[data-testid="stToast"]{background:#10283f!important;border:1px solid #38bdf8}
+[data-testid="stToast"] *{color:#f4f7fb!important}
 </style>""", unsafe_allow_html=True)
 
 ROLES = {
@@ -196,6 +199,8 @@ with action.popover("⚡ Симулювати інцидент", width="stretch"
             st.rerun()
     else:
         st.write("Усі механізми вже мають власні еталони.")
+
+actions.panel(s.page, measure_demo)
 
 # ---------- сторінки ----------
 if s.page == "Огляд":

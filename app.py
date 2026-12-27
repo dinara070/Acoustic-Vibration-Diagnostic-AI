@@ -48,6 +48,12 @@ st.markdown("""<style>
 .tbl th{position:sticky;top:-8px;background:#151c2c;color:#a8b3c7;font-weight:600}
 .tbl tr:hover td{background:#1b2438}
 .pill{border-radius:20px;padding:3px 12px;font-weight:700;border:1px solid}
+.stApp [data-testid="stAlertContainer"]{background:#151c2c!important;border:1px solid #33425f;
+ border-left:6px solid #38bdf8;border-radius:14px}
+.stApp [data-testid="stAlert"] p{color:#f4f7fb!important;font-size:17px;font-weight:600}
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]){background:#10291f!important;border-left-color:#4ade80}
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]){background:#2a2110!important;border-left-color:#fbbf24}
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]){background:#2d171b!important;border-left-color:#f87171}
 </style>""", unsafe_allow_html=True)
 
 ROLES = {

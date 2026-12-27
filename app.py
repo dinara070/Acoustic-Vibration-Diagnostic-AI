@@ -7,6 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import extras
 from core import FMAX, analyze, demo, read_wav
 
 st.set_page_config(page_title="Акустичний Щит", page_icon="🩺", layout="wide")
@@ -100,7 +101,7 @@ def record(name, r, when=None):
         if opened:
             opened[0].update(level=status, time=when)
         else:
-            s.alerts.append(dict(id=len(s.alerts) + 1, asset=name, level=status,
+            s.alerts.append(dict(id=max((i["id"] for i in s.alerts), default=0) + 1, asset=name, level=status,
                                  time=when, state="Нова"))
 
 
@@ -203,6 +204,8 @@ if s.page == "Огляд":
             b.write(focus)
             c.button(f"Відкрити: {page}", key=f"open_{name}", on_click=go_to, args=(page,))
 
+    extras.overview(table)
+
 elif s.page == "Механізми":
     last = latest()
     table([{"Механізм": n, "Місце": a["place"],
@@ -219,8 +222,10 @@ elif s.page == "Механізми":
                 s.assets[name] = dict(place=place, refs=[], demo=False)
                 st.rerun()
 
+    extras.assets_tools()
+
 elif s.page == "Діагностика":
-    name = st.selectbox("Механізм", list(s.assets))
+    name = st.selectbox("Механізм", list(s.assets), key="diag_asset")
     asset = s.assets[name]
     sources = ["WAV-файл", "Мікрофон"]
     source = st.radio("Джерело", ["Демо"] + sources if asset["demo"] else sources,
@@ -275,6 +280,8 @@ elif s.page == "Діагностика":
             table([{"Частота, Гц": round(float(f)), "Амплітуда": round(float(a), 3)}
                           for f, a in r["peaks"] if f <= FMAX])
 
+        extras.diagnostic(r, x, sr, show)
+
 elif s.page == "Тривоги":
     if not active:
         st.success("Відкритих тривог немає.")
@@ -282,7 +289,7 @@ elif s.page == "Тривоги":
         with st.container(border=True):
             st.subheader(f"#{a['id']} {a['asset']}: {a['level']}")
             st.caption(f"{a['time']:%d.%m.%Y %H:%M}. Стан: {a['state']}")
-            done = [st.checkbox(c, key=f"c{a['id']}_{i}") for i, c in enumerate(CHECKS)]
+            done = extras.alert_fields(a, CHECKS)
             left, right = st.columns(2)
             if a["state"] == "Нова":
                 left.button("Взяти в роботу", key=f"w{a['id']}",
@@ -290,17 +297,16 @@ elif s.page == "Тривоги":
             right.button("Закрити тривогу", key=f"x{a['id']}", disabled=not all(done),
                          on_click=a.update, kwargs={"state": "Закрита"})
 
+    extras.closed_alerts(table)
+
 elif s.page == "Тренди":
     fig = go.Figure()
-    frame = pd.DataFrame(s.log).sort_values("Час")
+    frame = extras.history()
     for name, part in frame.groupby("Механізм"):
         fig.add_scatter(x=part["Час"], y=part["Індекс"], name=name, mode="lines+markers")
     fig.add_hline(y=80, line_dash="dash", line_color="#fbbf24")
     show(fig, "Індекс здоров’я в часі (пунктир: межа норми)", "Час", "%")
+    extras.trends(table, show)
 
 else:
-    frame = pd.DataFrame(s.log).sort_values("Час", ascending=False)
-    table([{**row, "Час": f"{row['Час']:%d.%m.%Y %H:%M}"}
-           for row in frame.rename(columns={"Zscore": "Z-score"}).to_dict("records")])
-    st.download_button("Завантажити звіт CSV", frame.to_csv(index=False).encode("utf-8-sig"),
-                       "acoustic_report.csv", "text/csv")
+    extras.journal(table)

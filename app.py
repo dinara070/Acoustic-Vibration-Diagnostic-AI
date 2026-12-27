@@ -1,183 +1,265 @@
-"""Acoustic & Vibration Diagnostic AI: streamlit run app.py"""
-import io
+"""Акустичний Щит: streamlit run app.py"""
+from datetime import datetime, timedelta
+from html import escape
 
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from scipy import signal
-from scipy.io import wavfile
 
-FMAX = 6000
-BANDS = [(0, 300), (300, 1000), (1000, 2500), (2500, 6000)]
-CASES = ["Еталон (справний вузол)", "Помірний знос / сухе мастило",
-         "Критичний мікродефект (demo)"]
+from core import FMAX, analyze, demo, read_wav
 
+st.set_page_config(page_title="Акустичний Щит", page_icon="🩺", layout="wide")
+st.markdown("""<style>
+.block-container{max-width:1900px;padding:2.5rem}
+.logo{display:inline-block;padding:12px 16px;border-radius:14px;background:#10283f;
+ border:1px solid #1e4a70;font-size:28px;float:left;margin-right:16px}
+.brand{font-size:26px;font-weight:700}
+.badge{font-size:14px;color:#fbbf24;border:1px solid #7c5a12;background:#2a2110;
+ border-radius:20px;padding:4px 12px;margin-left:8px;white-space:nowrap}
+.card{background:#151c2c;border:1px solid #1f2a3d;border-radius:20px;padding:24px;
+ min-height:190px;margin-bottom:12px}
+.val{font-size:40px;font-weight:700;margin:12px 0}.muted{color:#a8b3c7}
+.stButton button{border-radius:12px}
+.stButton button[kind="primary"]{background:#10283f;color:#38bdf8;border:1px solid #1e5a85}
+.stButton button[kind="tertiary"]{color:#e6edf7;padding:8px 12px}
+[data-testid="stPopover"] button{background:linear-gradient(90deg,#f59e0b,#f97316);
+ color:#111;border:0;border-radius:16px;min-height:60px;font-weight:700}
+</style>""", unsafe_allow_html=True)
 
-# ---------- сигнали ----------
-def demo(case, seed, sr=16000):
-    rng = np.random.default_rng(seed)
-    t = np.arange(2 * sr) / sr
-    f0 = [420, 428, 438][case] + rng.uniform(-0.5, 0.5)
-    x = 0.35 * np.sin(2 * np.pi * f0 * t) + 0.15 * np.sin(4 * np.pi * f0 * t)
-    x += [0.10, 0.13, 0.18][case] * rng.standard_normal(len(t))
-    if case == 2:
-        x += 0.2 * np.sin(2 * np.pi * 1850 * t)
-        x[::sr // 37] += 0.8
-    return x, sr
-
-
-def read_wav(file):
-    try:
-        sr, x = wavfile.read(io.BytesIO(file.getvalue()))
-    except ValueError:
-        st.error(f"Не вдалося прочитати {file.name}. Потрібен WAV.")
-        st.stop()
-    scale = np.iinfo(x.dtype).max if np.issubdtype(x.dtype, np.integer) else 1
-    offset = 128 if x.dtype == np.uint8 else 0
-    x = (x.astype(float) - offset) / scale
-    if x.ndim > 1:
-        x = x.mean(axis=1)
-    if len(x) < sr:
-        st.error("Кожен запис має тривати щонайменше 1 секунду.")
-        st.stop()
-    return x - x.mean(), sr
+ROLES = {
+    "Механік / Технік": ("Заміри, перевірка вузлів і виконання рекомендацій", "Діагностика"),
+    "Інженер з надійності": ("Спектри, еталони, тренди та аналіз причин", "Тренди"),
+    "Керівник": ("Стан парку, відкриті тривоги та звіти", "Журнал і звіт"),
+}
+PAGES = {"Огляд": "home", "Механізми": "precision_manufacturing",
+         "Діагностика": "graphic_eq", "Тривоги": "warning",
+         "Тренди": "monitoring", "Журнал і звіт": "description"}
+SCENARIOS = ["Справний", "Знос / сухе мастило", "Критичний дефект"]
+CHECKS = ["Повторити замір у тій самій точці", "Оглянути кріплення та вентиляцію",
+          "Перевірити підшипник і мастило", "Після ремонту записати новий еталон"]
 
 
-# ---------- аналіз ----------
-def spectrum(x, sr):
-    """Усереднений спектр Велча з кроком близько 4 Гц (до 6000 Гц)."""
-    f, p = signal.welch(x, sr, nperseg=sr // 4)
-    keep = f <= FMAX
-    return f[keep], p[keep]
+def level(ratio):
+    return "Норма" if ratio <= 1 else "Увага" if ratio <= 1.6 else "Критично"
 
 
-def measure(p, others):
-    """Косинусна відстань і середнє 5 найбільших Z-score відносно еталонів."""
-    db = 10 * np.log10(np.array(others) + 1e-12)
-    z = (10 * np.log10(p + 1e-12) - db.mean(0)) / np.maximum(db.std(0), 2.0)
-    a, b = np.sqrt(p), np.sqrt(np.array(others)).mean(0)
-    cos = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
-    return cos, float(np.sort(np.abs(z))[-5:].mean())
+def demo_refs():
+    return [demo(0, s) for s in range(1, 6)]
 
 
-def analyze(x, sr, refs):
-    f, p = spectrum(x, sr)
-    ref = [spectrum(r, sr)[1] for r, _ in refs]
-    # Поріг: наскільки кожен справний запис відрізняється від решти справних
-    loo = [measure(q, ref[:i] + ref[i + 1:]) for i, q in enumerate(ref)]
-    limit_cos = max(1.3 * max(1 - c for c, _ in loo), 0.03)
-    limit_z = max(1.3 * max(z for _, z in loo), 3.0)
-    cos, z = measure(p, ref)
-    ratio = max((1 - cos) / limit_cos, z / limit_z)
-
-    amp = np.sqrt(p) / (np.linalg.norm(np.sqrt(p)) + 1e-12)
-    ref_amp = np.sqrt(ref).mean(0)
-    ref_amp /= np.linalg.norm(ref_amp) + 1e-12
-    diffs = [float(np.abs(amp - ref_amp)[(f >= lo) & (f <= hi)].mean())
-             for lo, hi in BANDS]
-    peaks, _ = signal.find_peaks(amp, distance=3)
-    peaks = peaks[np.argsort(amp[peaks])[::-1]][:5]
-    rms = lambda s: np.sqrt(np.mean(s ** 2))
-    return dict(
-        f=f, amp=amp, ref_amp=ref_amp, cos=cos, z=z, ratio=ratio, diffs=diffs,
-        health=100 / (1 + 0.25 * ratio ** 4),
-        rms=rms(x) / (np.mean([rms(r) for r, _ in refs]) + 1e-12),
-        centroid=float((f * np.sqrt(p)).sum() / (np.sqrt(p).sum() + 1e-12)),
-        peaks=[(f[i], amp[i]) for i in peaks],
-    )
+def record(name, r, when=None):
+    s = st.session_state
+    when = when or datetime.now()
+    status = level(r["ratio"])
+    s.log.append(dict(Час=when, Механізм=name, Індекс=round(float(r["health"]), 1),
+                      Статус=status, Zscore=round(r["z"], 1),
+                      Косинус=round(r["cos"], 4)))
+    if status != "Норма":
+        opened = [i for i in s.alerts if i["asset"] == name and i["state"] != "Закрита"]
+        if opened:
+            opened[0].update(level=status, time=when)
+        else:
+            s.alerts.append(dict(id=len(s.alerts) + 1, asset=name, level=status,
+                                 time=when, state="Нова"))
 
 
-# ---------- інтерфейс ----------
-st.set_page_config(page_title="Acoustic Diagnostic AI", page_icon="🩺", layout="wide")
-st.title("Acoustic & Vibration Diagnostic AI")
-st.caption("FFT, спектрограма, косинусна подібність та Z-score аномалій")
+def measure_demo(name, case, when=None):
+    x, sr = demo(case, 100 + len(st.session_state.log))
+    record(name, analyze(x, sr, st.session_state.assets[name]["refs"]), when)
 
-source = st.sidebar.radio("Джерело звуку", ["Демо", "Мікрофон", "WAV-файли"])
-refs, test = [], None
 
-if source == "Демо":
-    case = CASES.index(st.radio("Сценарій", CASES, index=2, horizontal=True))
-    refs = [demo(0, s) for s in range(1, 6)]
-    test = demo(case, 100)
-elif source == "WAV-файли":
-    files = st.sidebar.file_uploader("Справні записи (мінімум 3)", type="wav",
-                                     accept_multiple_files=True)
-    refs = [read_wav(file) for file in files]
-    file = st.sidebar.file_uploader("Запис для перевірки", type="wav")
-    test = read_wav(file) if file else None
-else:
-    saved = st.session_state.setdefault("refs", [])
-    rec = st.sidebar.audio_input("Справна робота", sample_rate=48000)
-    if rec and st.sidebar.button("Додати до еталона"):
-        saved.append(read_wav(rec))
-    st.sidebar.write(f"Записів в еталоні: {len(saved)} (мінімум 3)")
-    if st.sidebar.button("Очистити еталон"):
-        saved.clear()
-        st.rerun()
-    refs = saved
-    rec = st.sidebar.audio_input("Перевірка", sample_rate=48000)
-    test = read_wav(rec) if rec else None
+s = st.session_state
+if "assets" not in s:
+    s.log, s.alerts, s.assets = [], [], {}
+    seed = [("Кулер ноутбука", "Лабораторія", [0, 0, 0, 0]),
+            ("Двигун насоса", "Насосна", [0, 0, 1, 1]),
+            ("Витяжний вентилятор", "Майстерня", [0, 0, 0, 2])]
+    for name, place, history in seed:
+        s.assets[name] = dict(place=place, refs=demo_refs(), demo=True)
+        for day, case in enumerate(history):
+            measure_demo(name, case, datetime.now() - timedelta(days=3 - day))
+    s.page = "Огляд"
 
-if len(refs) < 3 or test is None:
-    st.info("Додайте щонайменше 3 справні записи та 1 запис для перевірки.")
-    st.stop()
-x, sr = test
-if any(r_sr != sr for _, r_sr in refs):
-    st.error("Усі записи повинні мати однакову частоту дискретизації.")
-    st.stop()
 
-r = analyze(x, sr, refs)
-worst = "{}-{} Гц".format(*BANDS[int(np.argmax(r["diffs"]))])
+def go_to(page):
+    s.page = page
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Індекс здоров’я", f"{r['health']:.1f}%", border=True)
-c2.metric("Косинусна подібність", f"{r['cos']:.4f}", border=True)
-c3.metric("Аномалія (топ-5 Z-score)", f"{r['z']:.1f}σ", border=True)
-c4.metric("RMS відносно еталона", f"{r['rms']:.2f}×", border=True)
-if r["ratio"] <= 1:
-    st.success("Норма: спектр відповідає еталону.")
-elif r["ratio"] <= 1.6:
-    st.warning(f"Увага: відхилення, найбільше у смузі {worst}.")
-else:
-    st.error(f"Дефект (аномалія спектра), найбільше у смузі {worst}.")
-st.caption(f"Центроїд спектра: {r['centroid']:.1f} Гц")
+
+def set_role(role):
+    s.role = role
+
+
+def latest():
+    return {row["Механізм"]: row for row in sorted(s.log, key=lambda row: row["Час"])}
+
+
+def card(title, value, note, color="#38bdf8"):
+    return (f'<div class="card"><div style="font-size:20px">{title}</div>'
+            f'<div class="val" style="color:{color}">{value}</div>'
+            f'<div class="muted">{note}</div></div>')
 
 
 def show(fig, title, xt, yt):
-    fig.update_layout(title=title, xaxis_title=xt, yaxis_title=yt, height=330,
-                      margin=dict(l=10, r=10, t=50, b=10),
-                      legend=dict(orientation="h", y=1.12, x=1, xanchor="right"))
+    fig.update_layout(title=title, xaxis_title=xt, yaxis_title=yt, height=360,
+                      paper_bgcolor="#151c2c", plot_bgcolor="#151c2c",
+                      margin=dict(l=20, r=20, t=50, b=20))
     st.plotly_chart(fig)
 
 
-left, right = st.columns([1.45, 1])
-with left:
+# ---------- шапка та меню ----------
+head, pick = st.columns([4, 1])
+role = pick.selectbox("Роль", list(ROLES), key="role")
+head.markdown('<div class="logo">🩺</div><span class="brand">«Акустичний Щит»</span> '
+              '— Predictive Maintenance Hub <span class="badge">ДЕМО / СИНТЕТИЧНІ ДАНІ</span>'
+              '<div class="muted">Акустична та вібраційна діагностика механізмів</div>',
+              unsafe_allow_html=True)
+st.caption(f"Фокус ролі: {ROLES[role][0]}")
+st.divider()
+active = [a for a in s.alerts if a["state"] != "Закрита"]
+with st.container(horizontal=True):
+    for page, icon in PAGES.items():
+        label = f"{page} ({len(active)})" if page == "Тривоги" else page
+        st.button(label, key=f"nav_{page}", icon=f":material/{icon}:", on_click=go_to,
+                  args=(page,), type="primary" if s.page == page else "tertiary")
+st.divider()
+
+title, action = st.columns([4, 1])
+title.header(s.page)
+with action.popover("⚡ Симулювати інцидент", width="stretch"):
+    demos = [n for n, a in s.assets.items() if a["demo"]]
+    if demos:
+        target = st.selectbox("Механізм", demos, key="sim_asset")
+        kind = st.selectbox("Дефект", SCENARIOS[1:], key="sim_kind")
+        if st.button("Запустити симуляцію"):
+            measure_demo(target, SCENARIOS.index(kind))
+            st.rerun()
+    else:
+        st.write("Усі механізми вже мають власні еталони.")
+
+# ---------- сторінки ----------
+if s.page == "Огляд":
+    last = latest()
+    health = np.mean([row["Індекс"] for row in last.values()]) if last else 0
+    worst = min(last.values(), key=lambda row: row["Індекс"], default=None)
+    cols = st.columns(4)
+    cards = [
+        ("Індекс стану парку", f"{health:.0f}%", "Середнє за останніми замірами", "#fbbf24"),
+        ("Активні тривоги", len(active),
+         f"Критичних: {sum(a['level'] == 'Критично' for a in active)}", "#f87171"),
+        ("Найгірший вузол", escape(worst["Механізм"]) if worst else "—",
+         f"Індекс {worst['Індекс']}%" if worst else "", "#fbbf24"),
+        ("Під наглядом", len(s.assets), f"Замірів у журналі: {len(s.log)}", "#38bdf8"),
+    ]
+    for col, item in zip(cols, cards):
+        col.markdown(card(*item), unsafe_allow_html=True)
+    with st.container(border=True):
+        st.subheader("Матриця ролей у єдиній системі")
+        st.caption("Натисніть на роль, щоб перемкнути поточну")
+        for name, (focus, page) in ROLES.items():
+            a, b, c = st.columns([1, 3, 1])
+            a.button(name, on_click=set_role, args=(name,),
+                     type="primary" if name == role else "secondary")
+            b.write(focus)
+            c.button(f"Відкрити: {page}", key=f"open_{name}", on_click=go_to, args=(page,))
+
+elif s.page == "Механізми":
+    last = latest()
+    st.dataframe([{"Механізм": n, "Місце": a["place"],
+                   "Еталонів": len(a["refs"]),
+                   "Статус": last.get(n, {}).get("Статус", "Немає замірів")}
+                  for n, a in s.assets.items()], hide_index=True)
+    with st.form("add", clear_on_submit=True):
+        name = st.text_input("Назва нового механізму").strip()
+        place = st.text_input("Місце").strip()
+        if st.form_submit_button("Додати механізм"):
+            if not name or name in s.assets:
+                st.error("Введіть унікальну назву.")
+            else:
+                s.assets[name] = dict(place=place, refs=[], demo=False)
+                st.rerun()
+
+elif s.page == "Діагностика":
+    name = st.selectbox("Механізм", list(s.assets))
+    asset = s.assets[name]
+    sources = ["WAV-файл", "Мікрофон"]
+    source = st.radio("Джерело", ["Демо"] + sources if asset["demo"] else sources,
+                      horizontal=True)
+    test = None
+    with st.expander("Власний еталон (щонайменше 3 справні записи)",
+                     expanded=not asset["refs"]):
+        files = st.file_uploader("WAV", type="wav", accept_multiple_files=True,
+                                 key=f"refs_{name}")
+        mic = st.audio_input("або мікрофон", sample_rate=48000, key=f"mic_{name}")
+        if st.button("Додати до еталона"):
+            new = [read_wav(f) for f in files + ([mic] if mic else [])]
+            if new:
+                asset["refs"] = ([] if asset["demo"] else asset["refs"]) + new
+                asset["demo"] = False
+                st.rerun()
+    if source == "Демо":
+        case = SCENARIOS.index(st.selectbox("Сценарій", SCENARIOS))
+        test = demo(case, 500)
+    else:
+        file = (st.file_uploader("Запис для перевірки", type="wav", key=f"t_{name}")
+                if source == "WAV-файл" else
+                st.audio_input("Запис для перевірки", sample_rate=48000, key=f"tm_{name}"))
+        test = read_wav(file) if file else None
+    if len(asset["refs"]) < 3 or test is None:
+        st.info("Потрібні 3 еталони та запис для перевірки.")
+    elif any(sr != test[1] for _, sr in asset["refs"]):
+        st.error("Еталон і запис мають різну частоту дискретизації.")
+    else:
+        x, sr = test
+        r = analyze(x, sr, asset["refs"])
+        color = {"Норма": "#4ade80", "Увага": "#fbbf24", "Критично": "#f87171"}
+        cols = st.columns(4)
+        for col, item in zip(cols, [
+            ("Індекс здоров’я", f"{r['health']:.0f}%", level(r["ratio"])),
+            ("Косинусна подібність", f"{r['cos']:.3f}", "Збіг з еталоном"),
+            ("Аномалія Z-score", f"{r['z']:.1f}σ", "Топ-5 відхилень"),
+            ("RMS до еталона", f"{r['rms']:.2f}×", f"Центроїд {r['centroid']:.0f} Гц")]):
+            col.markdown(card(*item, color[level(r["ratio"])]), unsafe_allow_html=True)
+        st.button("Зберегти замір у журнал", on_click=record, args=(name, r), type="primary")
+        fig = go.Figure()
+        fig.add_scatter(x=r["f"], y=r["ref_amp"], name="Еталон", line_color="#38bdf8")
+        fig.add_scatter(x=r["f"], y=r["amp"], name="Запис", line_color="#fb923c")
+        show(fig, "Порівняння FFT-спектрів", "Частота, Гц", "Норм. амплітуда")
+        left, right = st.columns(2)
+        with left:
+            n = min(len(x), sr // 10)
+            show(go.Figure(go.Scatter(x=np.arange(n) / sr, y=x[:n])),
+                 "Осцилограма (перші 0,1 с)", "Час, с", "Амплітуда")
+        with right:
+            st.subheader("Піки спектра")
+            st.dataframe([{"Частота, Гц": round(float(f)), "Амплітуда": round(float(a), 3)}
+                          for f, a in r["peaks"] if f <= FMAX], hide_index=True)
+
+elif s.page == "Тривоги":
+    if not active:
+        st.success("Відкритих тривог немає.")
+    for a in active:
+        with st.container(border=True):
+            st.subheader(f"#{a['id']} {a['asset']}: {a['level']}")
+            st.caption(f"{a['time']:%d.%m.%Y %H:%M}. Стан: {a['state']}")
+            done = [st.checkbox(c, key=f"c{a['id']}_{i}") for i, c in enumerate(CHECKS)]
+            left, right = st.columns(2)
+            if a["state"] == "Нова":
+                left.button("Взяти в роботу", key=f"w{a['id']}",
+                            on_click=a.update, kwargs={"state": "В роботі"})
+            right.button("Закрити тривогу", key=f"x{a['id']}", disabled=not all(done),
+                         on_click=a.update, kwargs={"state": "Закрита"})
+
+elif s.page == "Тренди":
     fig = go.Figure()
-    fig.add_scatter(x=r["f"], y=r["ref_amp"], name="Еталон", line_color="#38bdf8")
-    fig.add_scatter(x=r["f"], y=r["amp"], name="Запис", line_color="#fb923c")
-    show(fig, "Порівняння FFT-спектрів", "Частота, Гц", "Норм. амплітуда")
-with right:
-    st.subheader("Відхилення по смугах")
-    top = max(max(r["diffs"]), 1e-9)
-    for (lo, hi), d in zip(BANDS, r["diffs"]):
-        st.progress(d / top, text=f"{lo}-{hi} Гц: {d:.5f}")
+    frame = pd.DataFrame(s.log).sort_values("Час")
+    for name, part in frame.groupby("Механізм"):
+        fig.add_scatter(x=part["Час"], y=part["Індекс"], name=name, mode="lines+markers")
+    fig.add_hline(y=80, line_dash="dash", line_color="#fbbf24")
+    show(fig, "Індекс здоров’я в часі (пунктир: межа норми)", "Час", "%")
 
-left, right = st.columns([1.45, 1])
-with left:
-    n = min(len(x), 2 * sr)
-    step = max(1, n // 4000)
-    fig = go.Figure(go.Scattergl(x=np.arange(0, n, step) / sr, y=x[:n:step],
-                                 line_color="#38bdf8"))
-    show(fig, "Сигнал у часі", "Час, с", "Амплітуда")
-with right:
-    f, t, S = signal.spectrogram(x, sr, nperseg=sr // 20)
-    keep = f <= FMAX
-    skip = max(1, len(t) // 400)
-    fig = go.Figure(go.Heatmap(x=t[::skip], y=f[keep], colorscale="Turbo",
-                               z=10 * np.log10(S[keep][:, ::skip] + 1e-12)))
-    show(fig, "Спектрограма (до 6000 Гц)", "Час, с", "Частота, Гц")
-
-st.subheader("Топ-5 домінантних піків спектра")
-st.dataframe([{"#": i + 1, "Частота, Гц": round(float(fr), 1),
-               "Норм. амплітуда": round(float(a), 4)}
-              for i, (fr, a) in enumerate(r["peaks"])], hide_index=True)
+else:
+    frame = pd.DataFrame(s.log).sort_values("Час", ascending=False)
+    st.dataframe(frame, hide_index=True)
+    st.download_button("Завантажити звіт CSV", frame.to_csv(index=False).encode("utf-8-sig"),
+                       "acoustic_report.csv", "text/csv")

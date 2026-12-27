@@ -10,6 +10,7 @@ import streamlit as st
 import extras
 import pro
 import wow
+import ultra
 from core import FMAX, analyze, demo, read_wav
 
 st.set_page_config(page_title="Акустичний Щит", page_icon="🩺", layout="wide")
@@ -164,6 +165,8 @@ def show(fig, title, xt, yt):
     st.plotly_chart(fig, theme=None)
 
 
+ultra.open_from_qr()
+
 # ---------- шапка та меню ----------
 head, pick = st.columns([4, 1])
 role = pick.selectbox("Роль", list(ROLES), key="role")
@@ -223,6 +226,7 @@ if s.page == "Огляд":
     extras.overview(table)
     pro.overview(table, show)
     wow.live_floor()
+    ultra.assistant()
 
 elif s.page == "Механізми":
     last = latest()
@@ -243,6 +247,7 @@ elif s.page == "Механізми":
     extras.assets_tools()
     pro.passports(table)
     wow.radar(show)
+    ultra.qr_labels()
 
 elif s.page == "Діагностика":
     name = st.selectbox("Механізм", list(s.assets), key="diag_asset")
@@ -303,6 +308,7 @@ elif s.page == "Діагностика":
         extras.diagnostic(r, x, sr, show)
         pro.lab(name, asset, r, x, sr, table, show)
         wow.sound_3d(name, r, x, sr, show)
+        ultra.moving_spectrum(x, sr, show)
 
 elif s.page == "Тривоги":
     if not active:
@@ -322,6 +328,7 @@ elif s.page == "Тривоги":
     extras.closed_alerts(table)
     pro.work_orders(table)
     wow.kanban()
+    ultra.troubleshooter(table)
 
 elif s.page == "Тренди":
     fig = go.Figure()
@@ -333,8 +340,10 @@ elif s.page == "Тренди":
     extras.trends(table, show)
     pro.forecast(table, show)
     wow.simulator(show)
+    ultra.anomaly_map(show)
 
 else:
     extras.journal(table)
     pro.backup()
     wow.executive_report()
+    ultra.handover()

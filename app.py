@@ -8,6 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import extras
+import pro
 from core import FMAX, analyze, demo, read_wav
 
 st.set_page_config(page_title="Акустичний Щит", page_icon="🩺", layout="wide")
@@ -211,6 +212,7 @@ if s.page == "Огляд":
             c.button(f"Відкрити: {page}", key=f"open_{name}", on_click=go_to, args=(page,))
 
     extras.overview(table)
+    pro.overview(table, show)
 
 elif s.page == "Механізми":
     last = latest()
@@ -229,6 +231,7 @@ elif s.page == "Механізми":
                 st.rerun()
 
     extras.assets_tools()
+    pro.passports(table)
 
 elif s.page == "Діагностика":
     name = st.selectbox("Механізм", list(s.assets), key="diag_asset")
@@ -287,6 +290,7 @@ elif s.page == "Діагностика":
                           for f, a in r["peaks"] if f <= FMAX])
 
         extras.diagnostic(r, x, sr, show)
+        pro.lab(name, asset, r, x, sr, table, show)
 
 elif s.page == "Тривоги":
     if not active:
@@ -304,6 +308,7 @@ elif s.page == "Тривоги":
                          on_click=a.update, kwargs={"state": "Закрита"})
 
     extras.closed_alerts(table)
+    pro.work_orders(table)
 
 elif s.page == "Тренди":
     fig = go.Figure()
@@ -313,6 +318,8 @@ elif s.page == "Тренди":
     fig.add_hline(y=80, line_dash="dash", line_color="#fbbf24")
     show(fig, "Індекс здоров’я в часі (пунктир: межа норми)", "Час", "%")
     extras.trends(table, show)
+    pro.forecast(table, show)
 
 else:
     extras.journal(table)
+    pro.backup()

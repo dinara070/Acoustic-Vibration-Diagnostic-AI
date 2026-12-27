@@ -9,6 +9,7 @@ import streamlit as st
 
 import actions
 import extras
+import more
 import pro
 import wow
 import ultra
@@ -232,6 +233,7 @@ if s.page == "Огляд":
     pro.overview(table, show)
     wow.live_floor()
     ultra.assistant()
+    more.sound_quiz()
 
 elif s.page == "Механізми":
     last = latest()
@@ -253,6 +255,7 @@ elif s.page == "Механізми":
     pro.passports(table)
     wow.radar(show)
     ultra.qr_labels()
+    more.import_assets()
 
 elif s.page == "Діагностика":
     name = st.selectbox("Механізм", list(s.assets), key="diag_asset")
@@ -314,6 +317,7 @@ elif s.page == "Діагностика":
         pro.lab(name, asset, r, x, sr, table, show)
         wow.sound_3d(name, r, x, sr, show)
         ultra.moving_spectrum(x, sr, show)
+        more.bearing(asset, x, sr, table, show)
 
 elif s.page == "Тривоги":
     if not active:
@@ -334,6 +338,7 @@ elif s.page == "Тривоги":
     pro.work_orders(table)
     wow.kanban()
     ultra.troubleshooter(table)
+    more.five_why()
 
 elif s.page == "Тренди":
     fig = go.Figure()
@@ -346,9 +351,11 @@ elif s.page == "Тренди":
     pro.forecast(table, show)
     wow.simulator(show)
     ultra.anomaly_map(show)
+    more.threshold(show)
 
 else:
     extras.journal(table)
     pro.backup()
     wow.executive_report()
     ultra.handover()
+    more.repairs(table)

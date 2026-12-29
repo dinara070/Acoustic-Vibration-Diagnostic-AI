@@ -9,6 +9,7 @@ import streamlit as st
 
 import actions
 import extras
+import features
 import more
 import pro
 import wow
@@ -230,6 +231,7 @@ if s.page == "Огляд":
             c.button(f"Відкрити: {page}", key=f"open_{name}", on_click=go_to, args=(page,))
 
     extras.overview(table)
+    features.route(table)
     pro.overview(table, show)
     wow.live_floor()
     ultra.assistant()
@@ -289,6 +291,8 @@ elif s.page == "Діагностика":
         st.error("Еталон і запис мають різну частоту дискретизації.")
     else:
         x, sr = test
+        if source != "Демо":
+            features.quality(x, sr)
         r = analyze(x, sr, asset["refs"])
         color = {"Норма": "#4ade80", "Увага": "#fbbf24", "Критично": "#f87171"}
         cols = st.columns(4)
@@ -359,3 +363,4 @@ else:
     wow.executive_report()
     ultra.handover()
     more.repairs(table)
+    features.repair_effect(table)

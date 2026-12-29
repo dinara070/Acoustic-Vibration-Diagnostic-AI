@@ -207,13 +207,14 @@ def backup():
     st.subheader("Повна резервна копія")
     keys = ["place", "demo", "rpm", "interval", "crit"]
     data = {"assets": {n: {k: a[k] for k in keys if k in a} for n, a in s.assets.items()},
-            "log": s.log, "alerts": s.alerts}
+            "log": s.log, "alerts": s.alerts,
+            "repairs": s.get("repairs", [])}
     st.download_button("Зберегти копію (JSON)",
                        json.dumps(data, ensure_ascii=False, default=lambda v: v.isoformat()
                                   if hasattr(v, "isoformat") else float(v)),
                        "acoustic_backup.json", "application/json")
     file = st.file_uploader("Відновити з копії", type="json")
-    st.caption("Замінює журнал і тривоги. Власні аудіоеталони в копію не входять.")
+    st.caption("Замінює журнал, тривоги та ремонти. Власні аудіоеталони в копію не входять.")
     if file and st.button("Відновити все"):
         try:
             data = json.load(file)
@@ -226,10 +227,13 @@ def backup():
                    for row in data["log"] if row["Механізм"] in assets]
             alerts = [{**a, "id": int(a["id"]), "time": datetime.fromisoformat(a["time"])}
                       for a in data["alerts"] if a["asset"] in assets]
+            keys = ["Дата", "Механізм", "Робота", "Витрати, грн"]
+            repairs = [{k: r[k] for k in keys} for r in data.get("repairs", [])
+                       if r["Механізм"] in assets]
             if not assets:
                 raise ValueError
         except (KeyError, ValueError, TypeError, AttributeError):
             st.error("Файл копії пошкоджений або не від цього застосунку.")
             return
-        s.assets, s.log, s.alerts = assets, log, alerts
+        s.assets, s.log, s.alerts, s.repairs = assets, log, alerts, repairs
         st.rerun()

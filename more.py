@@ -141,7 +141,7 @@ def repairs(table):
         work = st.text_input("Що зроблено")
         cost = st.number_input("Витрати, грн", 0, step=100)
         if st.form_submit_button("Записати ремонт") and work.strip():
-            s.repairs.append({"Дата": f"{datetime.now():%d.%m.%Y}", "Механізм": name,
+            s.repairs.append({"Дата": f"{datetime.now():%d.%m.%Y %H:%M:%S}", "Механізм": name,
                               "Робота": work.strip(), "Витрати, грн": int(cost)})
     table(s.repairs)
     if s.repairs:
